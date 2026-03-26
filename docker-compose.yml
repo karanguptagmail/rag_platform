@@ -1,0 +1,84 @@
+version: "3.8"
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: chromadb
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./data/chroma:/chroma/chroma
+    environment:
+      IS_PERSISTENT: "TRUE"
+
+  webhook_server:
+    build:
+      context: .
+      dockerfile: Dockerfile.webhook
+    container_name: webhook_server
+    depends_on:
+      - kafka
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+  bad_consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile.consumer
+    container_name: bad_consumer
+    depends_on:
+      - kafka
+      - chromadb
+    env_file:
+      - .env
+    environment:
+      PIPELINE_TYPE: bad
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_GROUP_ID: bad_pipeline
+      CHROMA_HOST: chromadb
+      CHROMA_PORT: 8000
+
+  good_consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile.consumer
+    container_name: good_consumer
+    depends_on:
+      - kafka
+      - chromadb
+    env_file:
+      - .env
+    environment:
+      PIPELINE_TYPE: good
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_GROUP_ID: good_pipeline
+      CHROMA_HOST: chromadb
+      CHROMA_PORT: 8000
